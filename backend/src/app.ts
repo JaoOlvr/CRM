@@ -46,8 +46,13 @@ export function createApp() {
     app.use('/uploads', express.static(UPLOADS_DIR));
   }
 
-  app.get('/', (_req, res) => {
-    res.json({ status: 'ok', service: 'crm-conversacional-backend', serverless: IS_SERVERLESS });
+  app.get(['/', '/api', '/api/index'], (_req, res) => {
+    res.json({
+      status: 'ok',
+      service: 'crm-conversacional-backend',
+      serverless: IS_SERVERLESS,
+      health: '/api/health',
+    });
   });
 
   app.get('/api/health', (_req, res) => {
