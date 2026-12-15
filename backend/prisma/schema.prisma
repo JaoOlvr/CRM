@@ -1,0 +1,218 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  ADMIN
+  AGENT
+}
+
+enum TicketStatus {
+  WAITING
+  OPEN
+  CLOSED
+}
+
+enum MediaType {
+  TEXT
+  IMAGE
+  AUDIO
+  DOCUMENT
+}
+
+enum MessageStatus {
+  SENT
+  DELIVERED
+  READ
+}
+
+model Tenant {
+  id                    String   @id @default(cuid())
+  name                  String
+  slug                  String   @unique
+  evolutionInstanceName String   @unique
+  evolutionApiKey       String
+  triageBotEnabled      Boolean  @default(true)
+  triageGreeting        String?  @db.Text
+  autoAssignEnabled     Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  users          User[]
+  sectors        Sector[]
+  contacts       Contact[]
+  tickets        Ticket[]
+  quickReplies   QuickReply[]
+  pipelineStages PipelineStage[]
+  deals          Deal[]
+
+  @@index([evolutionInstanceName])
+}
+
+model Sector {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  color     String   @default("#2563EB")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  users   User[]
+  tickets Ticket[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model User {
+  id           String   @id @default(cuid())
+  tenantId     String
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         UserRole @default(AGENT)
+  sectorId     String?
+  isOnline     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sector  Sector?  @relation(fields: [sectorId], references: [id], onDelete: SetNull)
+  tickets Ticket[]
+  deals   Deal[]
+
+  @@index([tenantId])
+  @@index([sectorId])
+}
+
+model Contact {
+  id            String   @id @default(cuid())
+  tenantId      String
+  name          String
+  phone         String
+  profilePicUrl String?
+  notes         String?  @db.Text
+  tags          String[] @default([])
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tickets Ticket[]
+  deals   Deal[]
+
+  @@unique([tenantId, phone])
+  @@index([tenantId])
+  @@index([tenantId, name])
+}
+
+enum TriageStep {
+  NONE
+  AWAITING_SECTOR
+  COMPLETED
+}
+
+model Ticket {
+  id              String       @id @default(cuid())
+  tenantId        String
+  contactId       String
+  userId          String?
+  sectorId        String?
+  status          TicketStatus @default(WAITING)
+  triageStep      TriageStep   @default(NONE)
+  unreadCount     Int          @default(0)
+  lastMessageAt   DateTime     @default(now())
+  firstResponseAt DateTime?
+  closedAt        DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  contact  Contact   @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  user     User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  sector   Sector?   @relation(fields: [sectorId], references: [id], onDelete: SetNull)
+  messages Message[]
+
+  @@index([tenantId, status, lastMessageAt(sort: Desc)])
+  @@index([tenantId, contactId, status])
+  @@index([tenantId, sectorId])
+  @@index([tenantId, userId])
+}
+
+model Message {
+  id         String        @id @default(cuid())
+  ticketId   String
+  externalId String?
+  remoteJid  String
+  fromMe     Boolean       @default(false)
+  content    String        @db.Text
+  mediaUrl   String?
+  mediaType  MediaType     @default(TEXT)
+  status     MessageStatus @default(SENT)
+  createdAt  DateTime      @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@unique([ticketId, externalId])
+  @@index([ticketId, createdAt])
+  @@index([externalId])
+}
+
+model QuickReply {
+  id        String   @id @default(cuid())
+  tenantId  String
+  shortcut  String
+  title     String
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, shortcut])
+  @@index([tenantId])
+}
+
+model PipelineStage {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  color     String   @default("#3B82F6")
+  order     Int      @default(0)
+  isWon     Boolean  @default(false)
+  isLost    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deals  Deal[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, order])
+}
+
+model Deal {
+  id        String   @id @default(cuid())
+  tenantId  String
+  contactId String
+  stageId   String
+  userId    String?
+  title     String
+  value     Float    @default(0)
+  notes     String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant  Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  contact Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  stage   PipelineStage @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  user    User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, stageId])
+  @@index([tenantId, contactId])
+  @@index([tenantId, userId])
+}
