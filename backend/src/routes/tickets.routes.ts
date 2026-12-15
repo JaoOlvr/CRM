@@ -248,18 +248,18 @@ ticketsRouter.post('/:id/media', mediaUpload.single('file'), async (req, res, ne
     });
 
     if (!ticket) {
-      fs.unlink(file.path, () => undefined);
+      if (file.path) fs.unlink(file.path, () => undefined);
       throw new AppError('Atendimento não encontrado.', 404);
     }
 
     if (ticket.status === TicketStatus.CLOSED) {
-      fs.unlink(file.path, () => undefined);
+      if (file.path) fs.unlink(file.path, () => undefined);
       throw new AppError('Não é possível enviar mídias em um atendimento finalizado.', 400);
     }
 
     const mediaType = resolveMediaTypeFromMime(file.mimetype);
     const caption = typeof req.body?.caption === 'string' ? req.body.caption.trim() : '';
-    const fileBuffer = await fs.promises.readFile(file.path);
+    const fileBuffer = file.buffer ?? (await fs.promises.readFile(file.path));
     const mediaBase64 = fileBuffer.toString('base64');
 
     const sendResult = await evolutionService.sendMedia({
@@ -275,7 +275,9 @@ ticketsRouter.post('/:id/media', mediaUpload.single('file'), async (req, res, ne
       caption,
     });
 
-    const publicMediaUrl = `/uploads/${file.filename}`;
+    const publicMediaUrl = file.filename
+      ? `/uploads/${file.filename}`
+      : `data:${file.mimetype};base64,${mediaBase64}`;
     const defaultLabel =
       mediaType === MediaType.IMAGE
         ? 'Imagem enviada'

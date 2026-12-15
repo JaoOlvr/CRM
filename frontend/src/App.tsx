@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { api } from './lib/api';
-import { connectSocket, disconnectSocket } from './lib/socket';
+import { connectSocket, disconnectSocket, getSocket, isSocketDisabled } from './lib/socket';
 import {
   ActiveNavTab,
   Contact,
@@ -188,9 +188,14 @@ const WorkspaceApp: React.FC = () => {
     }
 
     const socket = connectSocket(token);
+    if (!socket) {
+      setSocketConnected(true); // Modo sincronização HTTP ativa (Vercel Serverless)
+      return;
+    }
 
     socket.on('connect', () => setSocketConnected(true));
     socket.on('disconnect', () => setSocketConnected(false));
+    socket.on('connect_error', () => setSocketConnected(false));
 
     socket.on('new_message', (payload: { ticketId: string; message: Message; ticket: Ticket }) => {
       if (selectedTicketIdRef.current === payload.ticketId) {
@@ -247,6 +252,38 @@ const WorkspaceApp: React.FC = () => {
       setSocketConnected(false);
     };
   }, [token, fetchTickets, notify]);
+
+  // Polling inteligente automático (4s) quando WebSocket não está disponível (ex.: Vercel Serverless)
+  useEffect(() => {
+    if (!token) return;
+
+    const timer = window.setInterval(async () => {
+      // Só faz polling se o WebSocket não estiver conectado (ex.: backend rodando na Vercel Serverless)
+      if (!isSocketDisabled() && getSocket()?.connected) {
+        return;
+      }
+
+      try {
+        const res = await api.listTickets({
+          status: filtersRef.current.activeStatus,
+          sectorId: filtersRef.current.selectedSectorId || undefined,
+          search: filtersRef.current.search || undefined,
+        });
+        setTickets(res.tickets);
+        setCounts(res.counts);
+
+        const currentId = selectedTicketIdRef.current;
+        if (currentId) {
+          const msgsRes = await api.listMessages(currentId);
+          setMessages(msgsRes.messages);
+        }
+      } catch {
+        // Silencioso no polling em background
+      }
+    }, 4000);
+
+    return () => window.clearInterval(timer);
+  }, [token, socketConnected]);
 
   const handleSendMessage = async (content: string) => {
     if (!selectedTicket) return;

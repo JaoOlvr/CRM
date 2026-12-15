@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import { env } from './config/env';
 import { errorHandler } from './middlewares/error.middleware';
-import { UPLOADS_DIR } from './middlewares/upload.middleware';
+import { UPLOADS_DIR, IS_SERVERLESS } from './middlewares/upload.middleware';
 import { authRouter } from './routes/auth.routes';
 import { webhookRouter } from './routes/webhook.routes';
 import { ticketsRouter } from './routes/tickets.routes';
@@ -18,18 +18,45 @@ import { pipelineRouter } from './routes/pipeline.routes';
 export function createApp() {
   const app = express();
 
+  const allowedOrigins = env.frontendUrl
+    .split(',')
+    .map((u) => u.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
   app.use(
     cors({
-      origin: env.frontendUrl.split(',').map((u) => u.trim()),
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes('*')) {
+          callback(null, true);
+          return;
+        }
+        const normalized = origin.replace(/\/+$/, '');
+        if (allowedOrigins.includes(normalized)) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
       credentials: true,
     })
   );
 
   app.use(express.json({ limit: '10mb' }));
-  app.use('/uploads', express.static(UPLOADS_DIR));
+  if (!IS_SERVERLESS) {
+    app.use('/uploads', express.static(UPLOADS_DIR));
+  }
+
+  app.get('/', (_req, res) => {
+    res.json({ status: 'ok', service: 'crm-conversacional-backend', serverless: IS_SERVERLESS });
+  });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'crm-conversacional-backend', timestamp: new Date().toISOString() });
+    res.json({
+      status: 'ok',
+      service: 'crm-conversacional-backend',
+      serverless: IS_SERVERLESS,
+      timestamp: new Date().toISOString(),
+    });
   });
 
   app.use('/api/auth', authRouter);

@@ -1,10 +1,26 @@
 import { io, Socket } from 'socket.io-client';
 
-const SOCKET_URL = (import.meta.env.VITE_SOCKET_URL || window.location.origin).replace(/\/+$/, '');
+const SOCKET_URL = (
+  import.meta.env.VITE_SOCKET_URL ||
+  import.meta.env.VITE_API_URL ||
+  window.location.origin
+).replace(/\/+$/, '');
+
+// Na Vercel Serverless (domínios *.vercel.app ou quando VITE_DISABLE_SOCKET=true),
+// evita tentativas infinitas de WebSocket e ativa automaticamente o polling inteligente.
+export function isSocketDisabled(): boolean {
+  if (import.meta.env.VITE_DISABLE_SOCKET === 'true') return true;
+  if (SOCKET_URL.includes('.vercel.app')) return true;
+  return false;
+}
 
 let socket: Socket | null = null;
 
-export function connectSocket(token: string): Socket {
+export function connectSocket(token: string): Socket | null {
+  if (isSocketDisabled()) {
+    return null;
+  }
+
   if (socket) {
     socket.disconnect();
   }
@@ -13,7 +29,8 @@ export function connectSocket(token: string): Socket {
     auth: { token },
     transports: ['websocket', 'polling'],
     reconnection: true,
-    reconnectionDelay: 1500,
+    reconnectionAttempts: 3,
+    reconnectionDelay: 2000,
   });
 
   return socket;

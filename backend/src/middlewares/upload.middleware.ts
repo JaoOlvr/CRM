@@ -4,10 +4,17 @@ import multer from 'multer';
 import { MediaType } from '@prisma/client';
 import { AppError } from './error.middleware';
 
-export const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
+export const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+export const UPLOADS_DIR = IS_SERVERLESS ? '/tmp/uploads' : path.resolve(process.cwd(), 'uploads');
 
-if (!fs.existsSync(UPLOADS_DIR)) {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+function ensureUploadsDir() {
+  if (!fs.existsSync(UPLOADS_DIR)) {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  }
+}
+
+if (!IS_SERVERLESS) {
+  ensureUploadsDir();
 }
 
 const ALLOWED_MIME_PREFIXES = ['image/', 'audio/'];
@@ -30,11 +37,9 @@ export function resolveMediaTypeFromMime(mimeType: string): MediaType {
   return MediaType.DOCUMENT;
 }
 
-const storage = multer.diskStorage({
+const diskStorage = multer.diskStorage({
   destination: (_req, _file, cb) => {
-    if (!fs.existsSync(UPLOADS_DIR)) {
-      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-    }
+    ensureUploadsDir();
     cb(null, UPLOADS_DIR);
   },
   filename: (_req, file, cb) => {
@@ -51,9 +56,9 @@ const storage = multer.diskStorage({
 });
 
 export const mediaUpload = multer({
-  storage,
+  storage: IS_SERVERLESS ? multer.memoryStorage() : diskStorage,
   limits: {
-    fileSize: 20 * 1024 * 1024, // 20 MB
+    fileSize: IS_SERVERLESS ? 4 * 1024 * 1024 : 20 * 1024 * 1024, // 4MB na Vercel Serverless, 20MB local/VPS
   },
   fileFilter: (_req, file, cb) => {
     const mime = file.mimetype.toLowerCase();
